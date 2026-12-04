@@ -23,7 +23,7 @@ public class User : Entity
     /// </summary>
     /// <param name="login">The user's login.</param>
     /// <param name="passwordHash">The user's hashed password.</param>
-    public User(string login, string passwordHash)
+    public User(String login, String passwordHash)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(login);
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
