@@ -1,10 +1,81 @@
 @page "/"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Forms
 
 <PageTitle>Interview Preparator</PageTitle>
 
 <section class="welcome-card">
-    <p class="eyebrow">Technical interview practice</p>
-    <h1>Prepare for your next interview</h1>
-    <p>Practice finding bugs in code, explain your reasoning, and track your personal progress.</p>
-    <p class="setup-note">Your practice session setup and tasks will be added here.</p>
+    <p class="eyebrow">Interview Preparator</p>
+    <h1>Trening przed rozmową techniczną</h1>
+    <p>Wybierz język i limit czasu na zadanie, a następnie rozpocznij sesję.</p>
+
+    <div class="session-settings">
+        <label for="programming-language">Język programowania</label>
+        <InputSelect id="programming-language" @bind-Value="_selectedLanguage" disabled="@IsSessionActive">
+            <option value="C#">C#</option>
+            <option value="Java">Java</option>
+            <option value="C++">C++</option>
+            <option value="Python">Python</option>
+            <option value="JavaScript">JavaScript</option>
+            <option value="T-SQL">T-SQL</option>
+            <option value="PL-SQL">PL-SQL</option>
+        </InputSelect>
+
+        <label for="time-limit">Limit czasu na zadanie</label>
+        <InputSelect id="time-limit" @bind-Value="_selectedTimeLimit" disabled="@IsSessionActive">
+            <option value="1">1 minuta</option>
+            <option value="5">5 minut</option>
+            <option value="10">10 minut</option>
+        </InputSelect>
+    </div>
+
+    @if (!IsSessionActive)
+    {
+        <button class="primary-button" @onclick="StartAgentSessionAsync" disabled="@_isBusy">
+            @(_isBusy ? "Uruchamianie…" : "Rozpocznij sesję")
+        </button>
+    }
+    else
+    {
+        <button class="secondary-button" @onclick="EndAgentSession" disabled="@_isBusy">
+            Zakończ sesję
+        </button>
+    }
+
+    @if (_messages.Count > 0)
+    {
+        <div class="conversation" aria-live="polite" aria-label="Rozmowa z agentem">
+            @foreach (var message in _messages)
+            {
+                <article class="conversation-message @(message.IsUser ? "user-message" : "agent-message")">
+                    <strong>@(message.IsUser ? "Ty" : "Agent")</strong>
+                    <p>@message.Text</p>
+                </article>
+            }
+        </div>
+    }
+
+    @if (IsSessionActive)
+    {
+        <div class="answer-panel">
+            <label for="user-answer">Twoja odpowiedź</label>
+            <InputTextArea id="user-answer"
+                           @bind-Value="_userAnswer"
+                           rows="5"
+                           placeholder="Wpisz, jakie błędy zauważasz…"
+                           disabled="@_isBusy" />
+            <button class="primary-button"
+                    @onclick="SendAnswerAsync"
+                    disabled="@(_isBusy || String.IsNullOrWhiteSpace(_userAnswer))">
+                @(_isBusy ? "Agent odpowiada…" : "Wyślij odpowiedź")
+            </button>
+        </div>
+    }
+
+    @if (!String.IsNullOrWhiteSpace(_status))
+    {
+        <p class="agent-status @(_hasError ? "agent-status-error" : "agent-status-success")" role="status">
+            @_status
+        </p>
+    }
 </section>

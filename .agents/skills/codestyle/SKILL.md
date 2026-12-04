@@ -31,3 +31,6 @@ Twórz pliki tylko zdefiniowane w prompcie. Nie twórz samemu bez zgody bytów. 
 
 #Typy
 Używaj aliasów z wielkiej litery, np. Int32, Int64, Boolean, String, Decimal itd.
+
+#Działanie
+Zanim stworzysz jakiś kod lub plik z kodem, poproś o zgodę
