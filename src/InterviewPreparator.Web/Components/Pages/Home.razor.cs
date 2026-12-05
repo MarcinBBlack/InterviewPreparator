@@ -35,43 +35,8 @@ public partial class Home
     private async Task SendAnswerAsync()
     {
         
-
-        
-
-        try
-        {
-           
-           // AddAgentResponse(response.Text);
-        }
-        catch (Exception exception)
-        {
-            ShowError(exception);
-        }
-        finally
-        {
-            _isBusy = false;
-        }
     }
 
-    /// <summary>
-    /// Ends the current agent session.
-    /// </summary>
-    private void EndAgentSession()
-    {
-       
-        //_messages.Add(new ConversationMessage(false, "Sesja została zakończona."));
-    }
-
-    /// <summary>
-    /// Shows an error returned while communicating with the agent.
-    /// </summary>
-    /// <param name="exception">The exception to display.</param>
-    private void ShowError(Exception exception)
-    {
-       
-    }
-
-    
     #endregion
 
     

@@ -45,11 +45,11 @@ public sealed class SessionTask : Entity
     /// <param name="possiblePoints">The points available for this task.</param>
     public SessionTask(Int32 sessionId, Int32 possiblePoints)
     {
-        if (sessionId <= 0)
+        if (sessionId < 0)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(sessionId),
-                "Session ID must be greater than zero.");
+                "Session ID cannot be negative.");
         }
 
         if (possiblePoints < MinimumPossiblePoints

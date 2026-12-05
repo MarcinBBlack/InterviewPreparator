@@ -7,6 +7,6 @@ namespace InterviewPreparator.Application.Interfaces.Repositories
 {
     public interface ISessionRepository
     {
-        void Add(Session session);
+        void Add(Session session, CancellationToken cancellationToken   );
     }
 }

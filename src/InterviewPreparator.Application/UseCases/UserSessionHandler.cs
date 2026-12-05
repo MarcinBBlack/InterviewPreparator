@@ -1,14 +1,14 @@
 ﻿using InterviewPreparator.Application.Interfaces;
 using InterviewPreparator.Application.Interfaces.Repositories;
+using InterviewPreparator.Application.Services;
 using InterviewPreparator.Domain.Entities;
 using InterviewPreparator.Domain.Enums;
 using Microsoft.Agents.AI;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace InterviewPreparator.Application.UseCases
 {
-    public class UserSessionHandler
+    public partial class UserSessionHandler
     {
         private readonly ISessionRepository _sessionRepository;
         private readonly IAgentFactory _agentFactory;
@@ -19,15 +19,19 @@ namespace InterviewPreparator.Application.UseCases
         private const String AgentInstructions = "You are a technical interview practice agent. "
         + "Generate a short code snippet in the programming language selected by the user. "
         + "The snippet must contain between one and four real bugs, and do not reveal the bugs in the initial response. "
-        + "Ask the user to identify them. When the user submits an answer, distinguish correctly identified bugs from missed bugs, "
-        + "then explain each and show a possible fix. Be concise and reply in Polish."
-        + "Use formatting compliant with official guidelines for the selected programming language. "
+        + "Ask the user to identify them. When the user submits an answer, assess each bug and its explanation and proposed solution. "
+        + "Be concise and reply in Polish. Use formatting compliant with official guidelines for the selected programming language. "
         + "Every response must be exactly one valid JSON object, with no Markdown fences or text outside it. "
-        + "Use this shape: {\"message\": string, \"task\": object or null, \"evaluation\": object or null, \"isComplete\": boolean}. "
-        + "Put the complete user-facing Polish response in message, including code formatting when needed. "
-        + "On the initial response, task must contain language, code, and timeLimitMinutes, and evaluation must be null. "
-        + "After an answer, task must be null and evaluation must contain identifiedBugs and missedBugs arrays; each item should explain the bug and its fix. "
-        + "Set isComplete to true only when the current task is finished.";
+        + "Every response must use this shape: {\"message\": string, \"taskDescription\": string, \"evaluation\": object or null}. "
+        + "When evaluation is not null, it must use this shape: {\"isCompleted\": boolean, \"earnedPoints\": integer, \"possiblePoints\": integer, \"taskEvaluation\": [{\"foundError\": boolean, \"providedErrorExplanation\": boolean, \"providedErrorSolution\": boolean}]}. "
+        + "Put the complete user-facing Polish response in message. Set taskDescription to a concise description of the current task. "
+        + "When asked to create a task, generate a short code snippet with one to four real bugs, without revealing them. Include the code and instructions in message, describe the task in taskDescription, and set evaluation to null. "
+        + "When the user answers an existing task, evaluate that answer and set evaluation to an object. "
+        + "After the user answers, set evaluation to an object and include one taskEvaluation item for each distinct error indicated by the user. The array may contain zero to four items. "
+        + "Set foundError to true only if the user identified that bug, providedErrorExplanation to true only if their explanation is correct, "
+        + "and providedErrorSolution to true only if their proposed fix is correct. Award one point for each true flag; "
+        + "earnedPoints must be the total points awarded and possiblePoints must be 3 times the number of bugs. Set evaluation.isCompleted to true when the current task is finished; otherwise set it to false. "
+        + "Exception to the JSON response format: if an incoming message starts with the exact prefix \"Validation errors:\", treat it as internal validation feedback about your previous scoring. Do not generate JSON in response to that message. Reply briefly in plain text, acknowledge the corrected calculation, and apply the feedback to scoring in subsequent tasks. Do not treat the validation feedback as a user answer or start a new task because of it. Resume the required JSON format for all other messages.";
 
         private readonly List<ConversationMessage> _messages = [];
         private readonly List<String> _agentResponses = [];
@@ -35,16 +39,21 @@ namespace InterviewPreparator.Application.UseCases
         private AgentSession _agentSession;
         private Session _currentUserSession;
 
-        public UserSessionHandler(ISessionRepository sessionRepository, IAgentFactory agentFactory)
+        private TaskEvaluationService _taskEvaluationService;
+
+        private List<AgentTaskEvaluationResponse> _evaluatedSessionTasks = [];
+
+        public UserSessionHandler(ISessionRepository sessionRepository, IAgentFactory agentFactory, TaskEvaluationService taskEvaluationService)
         {
             _sessionRepository = sessionRepository;
             _agentFactory = agentFactory;
+            _taskEvaluationService = taskEvaluationService;
         }
 
         /// <summary>
-        /// Starts an agent session and asks the agent to generate the first task.
+        /// Starts an agent session and requests its first task.
         /// </summary>
-        public async Task StartSessionAsync(Int32 userId, ProgrammingLanguage programmingLanguage, ExperienceLevel experienceLevel, TaskTimeLimit taskTimeLimit )
+        public async Task StartSessionAsync(Int32 userId, ProgrammingLanguage programmingLanguage, ExperienceLevel experienceLevel, TaskTimeLimit taskTimeLimit, CancellationToken cancellationToken)
         {
             _currentUserSession = new Session(1, programmingLanguage, experienceLevel, taskTimeLimit);
 
@@ -54,13 +63,9 @@ namespace InterviewPreparator.Application.UseCases
             try
             {
                 _agent = _agentFactory.Create(ModelName, AgentName, AgentInstructions);
-                _agentSession = await _agent.CreateSessionAsync();
+                _agentSession = await _agent.CreateSessionAsync(cancellationToken);
 
-                var response = await _agent.RunAsync(
-                    $"Start a new interview practice session. Use {programmingLanguage}. The user has {taskTimeLimit} minutes for each task. Generate the first task now.",
-                    _agentSession);
-
-                AddAgentResponse(response.Text); //dodac SessionTask
+                await CreateSessionTask(cancellationToken);
             }
             catch (Exception exception)
             {
@@ -70,70 +75,99 @@ namespace InterviewPreparator.Application.UseCases
             }
         }
 
-
-        public void CloseSession()
+        /// <summary>
+        /// Asks the agent to create a task using the current session settings.
+        /// </summary>
+        /// <param name="cancellationToken">The token used to cancel task creation.</param>
+        private async Task CreateSessionTask(CancellationToken cancellationToken)
         {
+            var prompt = $"Create a new interview practice task for {_currentUserSession.ProgrammingLanguage} "
+                + $"at {_currentUserSession.ExperienceLevel} experience level. "
+                + $"The user has {_currentUserSession.TimeLimitPerTask} minutes to solve it. "
+                + "Return the task using the required JSON response format.";
 
+            var response = await _agent.RunAsync(message: prompt, session: _agentSession, options: null, cancellationToken);
+            await AddAgentResponse(response.Text, cancellationToken);
+        }
+
+        public async Task CloseSessionAsync(CancellationToken cancellationToken)
+        {
+            _agent = null;
+            _agentSession = null;
+            _sessionRepository.Add(_currentUserSession, cancellationToken);
         }
 
         /// <summary>
-        /// Formats the JSON response for display, including code stored in the task object.
+        /// Creates and closes a session task using the agent's evaluation and the application's calculated score.
+        /// </summary>
+        /// <param name="evaluation">The agent's evaluation of the completed task.</param>
+        /// <param name="cancellationToken">The token used to cancel validation feedback.</param>
+        /// <returns>The completed task added to the current session.</returns>
+        private async Task<SessionTask> CreateClosedSessionTask(
+            TaskEvaluationResponse evaluation,
+            CancellationToken cancellationToken)
+        {
+            var evaluationResults = GetTaskEvaluationResults(evaluation);
+
+            if (!String.IsNullOrWhiteSpace(evaluationResults.ValidationErrorsResponse))
+            {
+                var response = await _agent.RunAsync(
+                    message: $"Validation errors: {evaluationResults.ValidationErrorsResponse} Recalculate the score from the evaluation flags and use the corrected scoring for subsequent tasks.",
+                    session: _agentSession,
+                    options: null,
+                    cancellationToken);
+
+                _agentResponses.Add(response.Text);
+            }
+
+            var sessionTask = new SessionTask(_currentUserSession.Id, evaluation.PossiblePoints);
+            _currentUserSession.AddTask(sessionTask);
+            sessionTask.CloseWithScore(evaluationResults.EarnedPoints);
+
+            return sessionTask;
+        }
+
+        private (String ValidationErrorsResponse, Int32 EarnedPoints) GetTaskEvaluationResults(
+            TaskEvaluationResponse evaluation)
+        {
+            if (evaluation is null)
+            {
+                throw new ArgumentNullException(nameof(evaluation));
+            }
+
+            if (evaluation.TaskEvaluationItems is null)
+            {
+                throw new ArgumentNullException(nameof(evaluation.TaskEvaluationItems));
+            }
+
+            var calculatedPoints = _taskEvaluationService.GetTaskEarnedCalculation(evaluation.TaskEvaluationItems);
+            var validationErrors = String.Empty;
+
+            if (evaluation.EarnedPoints != calculatedPoints)
+            {
+                validationErrors = $"Earned points: {evaluation.EarnedPoints} doesn't match the application calculation based on evaluation content: {calculatedPoints}.";
+            }
+
+            return (validationErrors, calculatedPoints);
+        }
+
+        /// <summary>
+        /// Returns the user-facing message from the agent response.
         /// </summary>
         /// <param name="response">The deserialized agent response.</param>
         /// <returns>The user-facing conversation message.</returns>
-        private static String FormatAgentMessage(AgentResponse response)
+        private static String FormatAgentMessage(AgentTaskEvaluationResponse response)
         {
-            if (response.Task is not { ValueKind: JsonValueKind.Object } task
-                || !TryGetStringProperty(task, "code", out var code)
-                || String.IsNullOrWhiteSpace(code))
-            {
-                return response.Message;
-            }
-
-            if (response.Message.Contains(code, StringComparison.Ordinal))
-            {
-                return response.Message;
-            }
-
-            var language = TryGetStringProperty(task, "language", out var taskLanguage)
-                ? taskLanguage
-                : String.Empty;
-
-            var codeHeading = String.IsNullOrWhiteSpace(language) ? "Kod zadania:" : $"Kod zadania ({language}):";
-
-            return $"{response.Message}\n\n{codeHeading}\n{code}";
-        }
-
-        /// <summary>
-        /// Reads a string property from a JSON object without case sensitivity.
-        /// </summary>
-        /// <param name="element">The JSON object to inspect.</param>
-        /// <param name="propertyName">The property name to find.</param>
-        /// <param name="value">The property value when it is a string.</param>
-        /// <returns>Whether the property exists and contains a string.</returns>
-        private static Boolean TryGetStringProperty(JsonElement element, String propertyName, out String value)
-        {
-            foreach (var property in element.EnumerateObject())
-            {
-                if (String.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase)
-                    && property.Value.ValueKind == JsonValueKind.String)
-                {
-                    value = property.Value.GetString() ?? String.Empty;
-                    return true;
-                }
-            }
-
-            value = String.Empty;
-            return false;
+            return response.Message;
         }
 
         /// <summary>
         /// Stores the agent's JSON response for processing and displays its message in the conversation.
         /// </summary>
         /// <param name="responseJson">The serialized response returned by the agent.</param>
-        private void AddAgentResponse(String responseJson)
+        private async Task AddAgentResponse(String responseJson, CancellationToken cancellationToken)
         {
-            var response = JsonSerializer.Deserialize<AgentResponse>(
+            var response = JsonSerializer.Deserialize<AgentTaskEvaluationResponse>(
                 responseJson,
                 new JsonSerializerOptions
                 {
@@ -148,17 +182,14 @@ namespace InterviewPreparator.Application.UseCases
 
             _agentResponses.Add(responseJson);
             _messages.Add(new ConversationMessage(false, FormatAgentMessage(response)));
+            _evaluatedSessionTasks.Add(response);
+
+            if (response.Evaluation is not null)
+            {
+                await CreateClosedSessionTask(response.Evaluation, cancellationToken);
+            }
         }
 
         private sealed record ConversationMessage(Boolean IsUser, String Text);
-        private sealed record AgentResponse(
-            [property: JsonPropertyName("message")]
-        String Message,
-            [property: JsonPropertyName("task")]
-        JsonElement? Task,
-            [property: JsonPropertyName("evaluation")]
-        JsonElement? Evaluation,
-            [property: JsonPropertyName("isComplete")]
-        Boolean IsComplete);
     }
 }
