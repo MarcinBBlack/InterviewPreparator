@@ -1,11 +1,11 @@
 {
    message: "Tu odpowiedź tekstowa agenta na temat poprawności rozwiązanego zadania,
    taskDescription: "Opis zadania",
+   possiblePoints: 12 //maksymalna liczba punktów do zdobycia,
    evaluation: // dołączaj ten obiekt tylko gdy użytkownik wysłał odpowiedź do zadania, jeżeli agent odpowiedział zadaniem, które dopiero ma być rozwiązane przez użytkownika, niech evaluation będzie null
 {
    isCompleted: true,
    earnedPoints: 3, // liczba zdobytych punktów
-   possiblePoints: 12 //maksymalna liczba punktów do zdobycia,
    taskEvaluation: //niech obiekty w tej kolekcji bedą stworzone na podstawie odpowiedzi użytkownika, każde jedno wskazanie błędu to jeden obiekt w kolekcji taskEvaluation. Może być ich od 0 do 4.
     [
       {

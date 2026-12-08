@@ -13,7 +13,7 @@ namespace InterviewPreparator.Infrastructure.Repositories
             this.applicationDbContext = applicationDbContext;
         }
 
-        public async Task AddAsync(Session session, CancellationToken cancellationToken)
+        public async Task Add(Session session, CancellationToken cancellationToken)
         {
             this.applicationDbContext.Sessions.Add(session);
             await this.applicationDbContext.SaveChangesAsync(cancellationToken);

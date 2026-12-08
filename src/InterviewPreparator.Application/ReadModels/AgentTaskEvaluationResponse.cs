@@ -9,6 +9,8 @@ namespace InterviewPreparator.Application.UseCases
             String Message,
             [property: JsonPropertyName("taskDescription")]
             String TaskDescription,
+            [property: JsonPropertyName("possiblePoints")]
+            Int32 PossiblePoints,
             [property: JsonPropertyName("evaluation")]
             TaskEvaluationResponse? Evaluation);
 

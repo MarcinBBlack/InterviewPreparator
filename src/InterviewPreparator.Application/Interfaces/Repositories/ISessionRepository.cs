@@ -7,6 +7,6 @@ namespace InterviewPreparator.Application.Interfaces.Repositories
 {
     public interface ISessionRepository
     {
-        Task AddAsync(Session session, CancellationToken cancellationToken);
+        Task Add(Session session, CancellationToken cancellationToken);
     }
 }

@@ -1,16 +1,20 @@
 ﻿using InterviewPreparator.Application.Interfaces.Repositories;
 using InterviewPreparator.Domain.Entities;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 
 namespace InterviewPreparator.Infrastructure.Repositories
 {
     public class SessionRepositoryFlatFile : ISessionRepository
     {
-        public Task AddAsync(Session session, CancellationToken cancellationToken)
+        public Task Add(Session session, CancellationToken cancellationToken)
         {
-            using var stream = new StreamWriter($"session_{DateTime.UtcNow.ToString("yyyyMMdd_HHmmss")}.txt");
-            JsonSerializer.Serialize(stream.BaseStream, session, JsonTypeInfo.CreateJsonTypeInfo<Session>( new JsonSerializerOptions()));
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using var stream = new StreamWriter($"session_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}.txt");
+            JsonSerializer.Serialize(stream.BaseStream, session, new JsonSerializerOptions
+            {
+                WriteIndented = true
+            });
             return Task.CompletedTask;
         }
     }

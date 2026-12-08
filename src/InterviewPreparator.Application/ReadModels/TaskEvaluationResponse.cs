@@ -10,8 +10,6 @@ namespace InterviewPreparator.Application.UseCases
             Boolean IsCompleted,
             [property: JsonPropertyName("earnedPoints")]
             Int32 EarnedPoints,
-            [property: JsonPropertyName("possiblePoints")]
-            Int32 PossiblePoints,
             [property: JsonPropertyName("taskEvaluation")]
             List<TaskEvaluationItem> TaskEvaluationItems);
 

@@ -16,24 +16,15 @@ namespace InterviewPreparator.Application.UseCases
         private const String ModelName = "gpt-6-luna";
         private const String AgentName = "InterviewPreparatorTestAgent";
 
-        private const String AgentInstructions = "You are a technical interview practice agent. "
-        + "Generate a short code snippet in the programming language selected by the user. "
-        + "The snippet must contain between one and four real bugs, and do not reveal the bugs in the initial response. "
-        + "Ask the user to identify them. When the user submits an answer, assess each bug and its explanation and proposed solution. "
-        + "Be concise and reply in Polish. Use formatting compliant with official guidelines for the selected programming language. "
-        + "Every response must be exactly one valid JSON object, with no Markdown fences or text outside it. "
-        + "Every response must use this shape: {\"message\": string, \"taskDescription\": string, \"evaluation\": object or null}. "
-        + "When evaluation is not null, evaluation must use this shape: {\"isCompleted\": boolean, \"earnedPoints\": integer, \"possiblePoints\": integer, \"taskEvaluation\": [{\"foundError\": boolean, \"providedErrorExplanation\": boolean, \"providedErrorSolution\": boolean}]}. "
-        + "Put the complete user-facing Polish response in message. Set taskDescription to a concise description of the current task. "
-        + "When asked to create a task, generate a short code snippet with one to four real bugs, without revealing them. Include the code and instructions in message, describe the task in taskDescription, and set evaluation to null. "
-        + "When the user answers an existing task, evaluate that answer and set evaluation to an object. "
-        + "For each task, keep a cumulative evaluation history across all of the user's separate answers. The taskEvaluation array must contain one item per distinct real bug in the current task, in a stable order, and must retain every item's flags from earlier answers. "
-        + "When a user answer discusses a bug, identify which specific bug it refers to and update only that bug's item. Set foundError to true once the user identifies that bug, providedErrorExplanation to true once the user correctly explains it, "
-        + "and providedErrorSolution to true once the user proposes a correct fix; retain true flags from earlier answers. Do not mark flags based on discussion of a different bug. "
-        + "If the user discusses a bug not yet represented, append its item in the same stable task order and preserve all existing items. Every subsequent evaluation for this task must include all items for bugs discussed so far, including previously discussed bugs, with their accumulated flags. "
-        + "Do not create a new item for another mention of an already represented bug. Award one point for each true flag across all items; earnedPoints must equal that total, and possiblePoints must be 3 times the total number of real bugs in this task. "
-        + "Set evaluation.isCompleted to true only when the current task is finished; otherwise set it to false. When creating a new task, start a fresh evaluation history for that task. "
-        + "Exception to the JSON response format: if an incoming message starts with the exact prefix \"Validation errors:\", treat it as internal validation feedback about your previous scoring. Do not generate JSON in response to that message. Reply briefly in plain text, acknowledge the corrected calculation, and apply the feedback to scoring in subsequent tasks. Do not treat the validation feedback as a user answer or start a new task because of it. Resume the required JSON format for all other messages.";
+        private const String AgentInstructions = "You are a technical interview practice agent. Reply concisely in Polish and format code according to the selected language's official guidelines. "
+        + "Each response must be exactly one JSON object, with no Markdown fences or text outside it: "
+        + "{\"message\": string, \"taskDescription\": string, \"possiblePoints\": integer, \"evaluation\": null or {\"isCompleted\": boolean, \"earnedPoints\": integer, \"taskEvaluation\": [{\"foundError\": boolean, \"providedErrorExplanation\": boolean, \"providedErrorSolution\": boolean}]}}. "
+        + "Put all user-facing text in message and a concise current-task description in taskDescription. "
+        + "When asked to create a task, make a short code snippet in the selected language with one to four real bugs. Do not reveal the bugs; give the code and instructions in message, set possiblePoints to three times the number of bugs, and set evaluation to null. "
+        + "For an existing task, assess the user's answer using the entire conversation for that task, not only the latest message. Keep exactly one taskEvaluation item for each real bug, ordered by the bug's first appearance in the code. Keep this same order and preserve all true flags across responses; initialize unearned flags to false. Update only the item for the bug the user addressed. Set foundError when they identify it, providedErrorExplanation when they correctly explain it, and providedErrorSolution when they give a correct fix. Do not credit discussion of another bug. "
+        + "On every response for the current task, keep possiblePoints at three times the number of bugs. On every evaluation, include every bug's item, including bugs not yet discussed. Award one point per true flag; earnedPoints is the sum of true flags. "
+        + "If the user asks to finish or close the task, evaluate all of their earlier answers in this task, preserve the resulting flags, and set isCompleted to true. Otherwise set isCompleted to false unless the task is clearly complete. A new task starts a fresh evaluation. Before starting new task, ask user for permission. "
+        + "Exception: if the incoming message starts with the exact prefix \"Validation errors:\", treat it as internal scoring feedback, reply briefly in plain text, correct the calculation, and do not treat it as an answer or start a task. Use the JSON format for all other messages.";
 
         private readonly List<String> _agentResponses = [];
         private AIAgent _agent;
@@ -41,8 +32,6 @@ namespace InterviewPreparator.Application.UseCases
         private Session _currentUserSession;
 
         private TaskEvaluationService _taskEvaluationService;
-
-        private const Int32 MaximumPossiblePointsPerTask = 12;
 
         public UserSessionHandler(ISessionRepository sessionRepository, IAgentFactory agentFactory, TaskEvaluationService taskEvaluationService)
         {
@@ -90,7 +79,7 @@ namespace InterviewPreparator.Application.UseCases
             var agentTaskEvaluationResponse = GetAgentTaskEvaluationResponse(response.Text);
 
             _agentResponses.Add(response.Text);
-            var sessionTask = new SessionTask(_currentUserSession.Id, MaximumPossiblePointsPerTask);
+            var sessionTask = new SessionTask(_currentUserSession.Id, agentTaskEvaluationResponse.PossiblePoints);
 
             _currentUserSession.AddTask(sessionTask);
 
@@ -101,7 +90,7 @@ namespace InterviewPreparator.Application.UseCases
         {
             _agent = null;
             _agentSession = null;
-            await _sessionRepository.AddAsync(_currentUserSession, cancellationToken);
+            await _sessionRepository.Add(_currentUserSession, cancellationToken);
         }
 
         public async Task<String> GetAgentResponse(String userInput, CancellationToken cancellationToken)
@@ -117,9 +106,9 @@ namespace InterviewPreparator.Application.UseCases
             if (evaluation != null && evaluation.IsCompleted)
             {
                 await CloseCurrentSessionTask(evaluation, cancellationToken);
-                await CreateSessionTask(cancellationToken);
+                var nextTaskMessage = await CreateSessionTask(cancellationToken);
 
-                return responseText;
+                return $"{responseText}{Environment.NewLine}{Environment.NewLine}{nextTaskMessage}";
             }
 
             return responseText;
