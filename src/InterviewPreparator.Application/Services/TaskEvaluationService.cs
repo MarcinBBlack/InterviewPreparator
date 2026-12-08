@@ -7,7 +7,7 @@ namespace InterviewPreparator.Application.Services
 {
     public class TaskEvaluationService
     {
-        public Int32 GetTaskEarnedCalculation(List<TaskEvaluationItem> taskEvaluationItems)
+        public Int32 CalculateEarnedPointsOnTask(List<TaskEvaluationItem> taskEvaluationItems)
         {
             if (taskEvaluationItems == null)
             {
